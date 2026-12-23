@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PalmChat</title>
+<style>
+:root{--bg:#f4f3fa;--panel:#fff;--text:#1d1b2e;--muted:#77748c;--line:#e4e2ef;--brand:#5146c9;--mine:#ddd9ff;--theirs:#fff;--read:#0a84ff}
+@media (prefers-color-scheme:dark){:root{--bg:#121120;--panel:#1c1a2e;--text:#eeecff;--muted:#9c99b5;--line:#2e2b47;--mine:#41399b;--theirs:#27243d;--read:#5fd0ff}}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{font:15px system-ui,sans-serif;background:var(--bg);color:var(--text);height:100dvh;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:var(--brand);color:#fff;border-radius:20px;padding:8px 12px;white-space:nowrap}
+input{background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:9px 14px;min-width:0}
+.center{height:100%;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:20px}
+#app{display:flex;height:100%;max-width:1200px;margin:auto}
+aside{width:340px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--brand);color:#fff;min-height:58px}
+header b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header button{background:#ffffff2b}
+.tools{padding:8px;display:flex;gap:6px;flex-wrap:wrap}
+.tools input{flex:1 1 100%}
+.tools button{flex:1}
+#list{overflow-y:auto;flex:1}
+.row{display:flex;gap:12px;padding:12px;cursor:pointer;border-bottom:1px solid var(--line);align-items:center}
+.row.on,.row:hover{background:var(--bg)}
+.av{width:42px;height:42px;border-radius:50%;background:#e8735a;color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+.info{min-width:0;flex:1}
+.info div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.info div+div{color:var(--muted);font-size:13px}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--brand)}
+#msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:6px}
+.m{max-width:75%;padding:8px 11px;border-radius:14px;background:var(--theirs);white-space:pre-wrap;overflow-wrap:anywhere;align-self:flex-start}
+.m.me{align-self:flex-end;background:var(--mine)}
+.m img{display:block;max-width:100%;max-height:320px;border-radius:8px}
+.m audio{display:block;width:240px;max-width:100%}
+.m .who{display:block;font-size:12px;font-weight:700;color:var(--brand)}
+@media (prefers-color-scheme:dark){.m .who{color:#b7b0ff}}
+.m small{display:block;text-align:right;color:var(--muted);font-size:11px}
+.tick.read{color:var(--read);font-weight:700}
+form{display:flex;gap:6px;padding:10px;background:var(--panel);align-items:center}
+form #text{flex:1}
+#recbar{flex:1;color:#e0453a}
+#back{display:none}
+#call{position:fixed;inset:0;background:#121120;color:#fff;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+#remote{width:100%;flex:1;min-height:0}
+#local{position:absolute;right:12px;top:12px;width:110px;border-radius:10px}
+#callbtns{display:flex;gap:12px;padding-bottom:30px}
+.red{background:#d93a30}
+@media (max-width:700px){aside{width:100%}main{display:none}#app.open aside{display:none}#app.open main{display:flex}#back{display:block}}
+</style>
+</head>
+<body>
+<div id="setup" class="center" hidden><h1>PalmChat</h1><p>Add your Firebase settings to <b>config.js</b> to start. See README.md.</p></div>
+<div id="login" class="center" hidden><h1>PalmChat</h1><button id="signin">Sign in with Google</button></div>
+
+<div id="app" hidden>
+  <aside>
+    <header><b id="myname"></b><button id="signout">Sign out</button></header>
+    <div class="tools"><input id="search" placeholder="Search chats"><button id="new">New chat</button><button id="group">New group</button></div>
+    <div id="list"></div>
+  </aside>
+  <main>
+    <header><button id="back">←</button><b id="title">PalmChat</b><button id="voicecall" hidden aria-label="Voice call">📞</button><button id="videocall" hidden aria-label="Video call">🎥</button></header>
+    <div id="msgs"></div>
+    <form id="send" hidden>
+      <button type="button" id="photo" aria-label="Send photo">📷</button>
+      <input type="file" id="file" accept="image/*" hidden>
+      <input id="text" placeholder="Type a message" maxlength="2000" autocomplete="off">
+      <span id="recbar" hidden>● Recording (max 60 s)</span>
+      <button type="button" id="cancel" hidden>Cancel</button>
+      <button type="button" id="mic" aria-label="Voice note">🎤</button>
+      <button id="sendbtn">Send</button>
+    </form>
+  </main>
+</div>
+
+<div id="call" hidden>
+  <h2 id="callwho"></h2><p id="callstate"></p>
+  <video id="remote" autoplay playsinline></video>
+  <video id="local" autoplay playsinline muted></video>
+  <div id="callbtns"><button id="accept">Accept</button><button id="mute">Mute</button><button id="hangup" class="red">End</button></div>
+</div>
+
+<script type="module">
+import config from './config.js';
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+};
+const fail = e => alert(e.message || e);
+
+if (!config) $('setup').hidden = false;
+else start().catch(fail);
+
+async function start() {
+  const base = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
+  const [{initializeApp}, A, F] = await Promise.all(
+    ['app', 'auth', 'firestore'].map(n => import(base + n + '.js')));
+  const app = initializeApp(config);
+  const auth = A.getAuth(app), db = F.getFirestore(app);
+
+  let me = null, chats = [], current = null, unsubs = [], stopMsgs = () => {}, msgs = [];
+  const nodes = new Map();
+  const chat = () => chats.find(c => c.id === current);
+  const chatName = c => c.group ? c.name : c.names[c.members.find(m => m !== me.uid)] || 'Unknown';
+  const ms = t => t?.toMillis() || 0;
+
+  /* ---------- chat list and read receipts ---------- */
+  function renderList() {
+    const q = $('search').value.toLowerCase();
+    $('list').replaceChildren(...chats
+      .filter(c => chatName(c).toLowerCase().includes(q))
+      .sort((a, b) => ms(b.at) - ms(a.at))
+      .map(c => {
+        const row = el('div', 'row' + (c.id === current ? ' on' : ''));
+        const info = el('div', 'info');
+        info.append(el('div', '', chatName(c)), el('div', '', c.last || 'No messages yet'));
+        row.append(el('div', 'av', (chatName(c)[0] || '?').toUpperCase()), info);
+        if (ms(c.at) > ms(c.read?.[me.uid])) row.append(el('span', 'dot'));
+        row.onclick = () => openChat(c.id);
+        return row;
+      }));
+  }
+
+  function receipts() {
+    if (!me) return;
+    for (const c of chats) {
+      const patch = {};
+      if (ms(c.at) > ms(c.delivered?.[me.uid])) patch['delivered.' + me.uid] = F.serverTimestamp();
+      if (c.id === current && !document.hidden && ms(c.at) > ms(c.read?.[me.uid])) patch['read.' + me.uid] = F.serverTimestamp();
+      if (Object.keys(patch).length) F.updateDoc(F.doc(db, 'chats', c.id), patch).catch(console.error);
+    }
+  }
+  document.addEventListener('visibilitychange', receipts);
+
+  /* ---------- messages ---------- */
+  function tick(m, c) {
+    if (m.pending) return '🕓';
+    const others = c.members.filter(u => u !== me.uid);
+    const all = field => others.every(u => ms(c[field]?.[u]) >= ms(m.at));
+    return all('read') || all('delivered') ? '✓✓' : '✓';
+  }
+
+  function bubble(m, c) {
+    const mine = m.from === me.uid;
+    const b = el('div', 'm' + (mine ? ' me' : ''));
+    if (c.group && !mine) b.append(el('span', 'who', c.names[m.from] || 'Unknown'));
+    if (m.type === 'image' && m.data?.startsWith('data:image/')) {
+      const img = el('img'); img.src = m.data; img.alt = 'Photo';
+      img.onload = () => $('msgs').scrollTop = $('msgs').scrollHeight;
+      b.append(img);
+    } else if (m.type === 'audio' && m.data?.startsWith('data:audio/')) {
+      const a = el('audio'); a.controls = true; a.src = m.data;
+      b.append(a);
+    } else b.append(el('span', '', m.text));
+    const foot = el('small');
+    foot.append(el('span', 'time'), ' ', el('span', 'tick'));
+    b.append(foot);
+    return b;
+  }
+
+  function renderMessages() {
+    const c = chat();
+    if (!c) return;
+    const box = $('msgs');
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    let added = false;
+    const list = msgs.map(m => {
+      let n = nodes.get(m.id);
+      if (!n) { n = bubble(m, c); nodes.set(m.id, n); added = true; }
+      n.querySelector('.time').textContent = new Date(ms(m.at)).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+      if (m.from === me.uid) {
+        const t = n.querySelector('.tick');
+        t.textContent = tick(m, c);
+        const seen = !m.pending && c.members.every(u => u === me.uid || ms(c.read?.[u]) >= ms(m.at));
+        t.classList.toggle('read', seen);
+      }
+      return n;
+    });
+    // Only rebuild when messages change, so a playing voice note is not interrupted
+    if (added || list.length !== box.children.length) box.replaceChildren(...list);
+    if (added && atEnd) box.scrollTop = box.scrollHeight;
+  }
+
+  function renderHeader() {
+    const c = chat();
+    $('title').textContent = c ? chatName(c) : '';
+    $('voicecall').hidden = $('videocall').hidden = !c || c.group;
+  }
+
+  function openChat(id) {
+    closeChat();
+    current = id;
+    $('app').classList.add('open');
+    $('send').hidden = false;
+    renderHeader();
+    const q = F.query(F.collection(db, 'chats', id, 'messages'), F.orderBy('at'), F.limitToLast(50));
+    stopMsgs = F.onSnapshot(q, {includeMetadataChanges: true}, snap => {
+      msgs = snap.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: 'estimate'}), pending: d.metadata.hasPendingWrites}));
+      renderMessages();
+    }, fail);
+    renderList();
+    receipts();
+  }
+
+  function closeChat() {
+    stopRecording(false);
+    stopMsgs(); stopMsgs = () => {};
+    current = null; msgs = []; nodes.clear();
+    $('msgs').replaceChildren();
+    $('app').classList.remove('open');
+    $('title').textContent = 'PalmChat';
+    $('send').hidden = $('voicecall').hidden = $('videocall').hidden = true;
+    if (me) renderList();
+  }
+
+  async function sendMessage(chatId, type, value) {
+    const now = F.serverTimestamp();
+    const batch = F.writeBatch(db);
+    batch.set(F.doc(F.collection(db, 'chats', chatId, 'messages')),
+      {from: me.uid, type, text: type === 'text' ? value : '', data: type === 'text' ? '' : value, at: now});
+    batch.update(F.doc(db, 'chats', chatId), {
+      last: type === 'text' ? value : type === 'image' ? '📷 Photo' : '🎤 Voice note',
+      at: now, ['read.' + me.uid]: now, ['delivered.' + me.uid]: now
+    });
+    await batch.commit();
+  }
+
+  $('send').onsubmit = e => {
+    e.preventDefault();
+    if (recorder) return stopRecording(true);
+    const text = $('text').value.trim();
+    if (!text || !current) return;
+    $('text').value = '';
+    sendMessage(current, 'text', text).catch(fail);
+  };
+
+  /* ---------- photos: shrunk in the browser to fit a database document ---------- */
+  $('photo').onclick = () => $('file').click();
+  $('file').onchange = async () => {
+    const file = $('file').files[0], id = current;
+    $('file').value = '';
+    if (!file || !id) return;
+    try {
+      const img = await createImageBitmap(file);
+      let size = 1280, url;
+      do {
+        const k = Math.min(1, size / Math.max(img.width, img.height));
+        const cv = el('canvas');
+        cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        const g = cv.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+        g.drawImage(img, 0, 0, cv.width, cv.height);
+        url = cv.toDataURL('image/jpeg', 0.75);
+        size *= 0.75;
+      } while (url.length > 700000);
+      await sendMessage(id, 'image', url);
+    } catch (e) { fail(e); }
+  };
+
+  /* ---------- voice notes ---------- */
+  let recorder = null, recTimer, asking = false;
+  function recUI(on) {
+    $('text').hidden = $('photo').hidden = $('mic').hidden = on;
+    $('recbar').hidden = $('cancel').hidden = !on;
+  }
+  function stopRecording(send) {
+    if (!recorder) return;
+    clearTimeout(recTimer);
+    recorder.keep = send;
+    recorder.stop();
+    recorder = null;
+    recUI(false);
+  }
+  $('mic').onclick = async () => {
+    const id = current;
+    if (asking || recorder || !id) return;
+    asking = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      if (id !== current) return stream.getTracks().forEach(t => t.stop());
+      const type = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+      const r = new MediaRecorder(stream, {mimeType: type, audioBitsPerSecond: 32000});
+      const parts = [];
+      r.ondataavailable = e => parts.push(e.data);
+      r.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        if (!r.keep) return;
+        const reader = new FileReader();
+        reader.onload = () => reader.result.length > 900000
+          ? alert('That voice note is too long.')
+          : sendMessage(id, 'audio', reader.result).catch(fail);
+        reader.readAsDataURL(new Blob(parts, {type}));
+      };
+      r.start();
+      recorder = r;
+      recUI(true);
+      recTimer = setTimeout(() => stopRecording(true), 60000);
+    } catch (e) { fail(e); }
+    finally { asking = false; }
+  };
+  $('cancel').onclick = () => stopRecording(false);
+
+  /* ---------- new chats and groups ---------- */
+  async function findUser(email) {
+    const found = await F.getDoc(F.doc(db, 'directory', email.trim().toLowerCase()));
+    if (!found.exists()) throw new Error(email + ' has not signed in to PalmChat yet.');
+    return found.data();
+  }
+  $('new').onclick = async () => {
+    try {
+      const email = prompt("Friend's Google email:")?.trim();
+      if (!email) return;
+      const friend = await findUser(email);
+      if (friend.uid === me.uid) return alert("That's your own email.");
+      const members = [me.uid, friend.uid].sort(), id = members.join('_');
+      if (!chats.some(c => c.id === id))
+        await F.setDoc(F.doc(db, 'chats', id), {members, group: false,
+          names: {[me.uid]: me.name, [friend.uid]: friend.name}, at: F.serverTimestamp()});
+      openChat(id);
+    } catch (e) { fail(e); }
+  };
+  $('group').onclick = async () => {
+    try {
+      const name = prompt('Group name:')?.trim().slice(0, 50);
+      if (!name) return;
+      const emails = prompt("Members' Google emails, separated by commas:")?.split(',').map(s => s.trim()).filter(Boolean);
+      if (!emails?.length) return;
+      const names = {[me.uid]: me.name};
+      for (const u of await Promise.all(emails.map(findUser))) names[u.uid] = u.name;
+      const members = Object.keys(names);
+      if (members.length < 2 || members.length > 20) return alert('A group needs 2 to 20 people.');
+      const ref = F.doc(F.collection(db, 'chats'));
+      await F.setDoc(ref, {members, names, group: true, name, admin: me.uid, at: F.serverTimestamp()});
+      openChat(ref.id);
+    } catch (e) { fail(e); }
+  };
+
+  /* ---------- one-to-one voice and video calls (WebRTC) ---------- */
+  let call = null;
+  const rtc = {iceServers: [{urls: 'stun:stun.l.google.com:19302'}]};
+
+  function showCall(who, state, incoming, video) {
+    $('call').hidden = false;
+    $('callwho').textContent = who;
+    $('callstate').textContent = state;
+    $('accept').hidden = !incoming;
+    $('mute').hidden = incoming;
+    $('mute').textContent = 'Mute';
+    $('local').hidden = !video;
+  }
+
+  function endCall(tell = true) {
+    const s = call;
+    if (!s) return;
+    call = null;
+    clearTimeout(s.timer);
+    s.unsubs.forEach(u => u());
+    s.stream?.getTracks().forEach(t => t.stop());
+    s.pc?.close();
+    $('local').srcObject = $('remote').srcObject = null;
+    $('call').hidden = true;
+    if (tell && s.saved) F.updateDoc(s.ref, {status: 'ended'}).catch(console.error);
+  }
+
+  async function connect(s, mineName, theirsName) {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true, video: s.video});
+    if (call !== s) { stream.getTracks().forEach(t => t.stop()); return false; }
+    s.stream = stream;
+    $('local').srcObject = stream;
+    s.pc = new RTCPeerConnection(rtc);
+    stream.getTracks().forEach(t => s.pc.addTrack(t, stream));
+    s.pc.ontrack = e => $('remote').srcObject = e.streams[0];
+    s.pc.onicecandidate = e => e.candidate &&
+      F.addDoc(F.collection(s.ref, mineName), e.candidate.toJSON()).catch(console.error);
+    s.pc.onconnectionstatechange = () => {
+      if (call !== s) return;
+      if (s.pc.connectionState === 'connected') { clearTimeout(s.timer); $('callstate').textContent = 'Connected'; }
+      if (s.pc.connectionState === 'failed') { endCall(); alert('The call could not connect on this network.'); }
+    };
+    s.listen = () => s.unsubs.push(F.onSnapshot(F.collection(s.ref, theirsName), snap =>
+      snap.docChanges().forEach(ch => ch.type === 'added' && s.pc.addIceCandidate(ch.doc.data()).catch(console.error))));
+    return true;
+  }
+
+  function watchCall(s) {
+    s.unsubs.push(F.onSnapshot(s.ref, async d => {
+      const data = d.data();
+      if (call !== s || !data) return;
+      if (data.status === 'ended') return endCall(false);
+      if (s.caller && data.answer && !s.answered) {
+        s.answered = true;
+        await s.pc.setRemoteDescription(data.answer);
+        s.listen();
+      }
+      if (!s.caller && !s.accepting && data.status !== 'ringing') endCall(false);
+    }));
+  }
+
+  async function placeCall(video) {
+    const c = chat();
+    if (!c || c.group || call) return;
+    const to = c.members.find(u => u !== me.uid);
+    const s = call = {ref: F.doc(F.collection(db, 'calls')), video, caller: true, unsubs: []};
+    showCall(chatName(c), 'Calling…', false, video);
+    s.timer = setTimeout(() => call === s && endCall(), 45000);
+    try {
+      if (!await connect(s, 'fromCandidates', 'toCandidates')) return;
+      const offer = await s.pc.createOffer();
+      await F.setDoc(s.ref, {from: me.uid, to, fromName: me.name, video, status: 'ringing',
+        offer: {type: offer.type, sdp: offer.sdp}, at: F.serverTimestamp()});
+      s.saved = true;
+      if (call !== s) return F.updateDoc(s.ref, {status: 'ended'});
+      await s.pc.setLocalDescription(offer);
+      watchCall(s);
+    } catch (e) { if (call === s) endCall(); fail(e); }
+  }
+
+  function ring(d) {
+    const data = d.data({serverTimestamps: 'estimate'});
+    if (data.status !== 'ringing' || Date.now() - ms(data.at) > 60000 || call?.ref.id === d.id) return;
+    if (call) return F.updateDoc(d.ref, {status: 'ended'});
+    const s = call = {ref: d.ref, data, video: data.video, unsubs: [], saved: true};
+    showCall(data.fromName, data.video ? 'Incoming video call' : 'Incoming voice call', true, data.video);
+    s.timer = setTimeout(() => call === s && endCall(), 45000);
+    watchCall(s);
+  }
+
+  $('accept').onclick = async () => {
+    const s = call;
+    if (!s) return;
+    s.accepting = true;
+    $('accept').hidden = true;
+    $('mute').hidden = false;
+    $('callstate').textContent = 'Connecting…';
+    try {
+      if (!await connect(s, 'toCandidates', 'fromCandidates')) return;
+      await s.pc.setRemoteDescription(s.data.offer);
+      const answer = await s.pc.createAnswer();
+      await s.pc.setLocalDescription(answer);
+      await F.updateDoc(s.ref, {answer: {type: answer.type, sdp: answer.sdp}, status: 'answered'});
+      s.listen();
+    } catch (e) { if (call === s) endCall(); fail(e); }
+  };
+  $('hangup').onclick = () => endCall();
+  $('mute').onclick = () => {
+    const track = call?.stream?.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = !track.enabled;
+    $('mute').textContent = track.enabled ? 'Mute' : 'Unmute';
+  };
+  $('voicecall').onclick = () => placeCall(false);
+  $('videocall').onclick = () => placeCall(true);
+
+  /* ---------- sign in ---------- */
+  $('search').oninput = renderList;
+  $('back').onclick = closeChat;
+  $('signin').onclick = () => A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(fail);
+  $('signout').onclick = () => { endCall(); A.signOut(auth); };
+
+  A.onAuthStateChanged(auth, async user => {
+    unsubs.forEach(u => u()); unsubs = [];
+    endCall(false);
+    me = null; chats = [];
+    closeChat();
+    $('list').replaceChildren();
+    $('app').hidden = !user;
+    $('login').hidden = !!user;
+    if (!user) return;
+    me = {uid: user.uid, name: user.displayName || user.email};
+    $('myname').textContent = me.name;
+    try {
+      await F.setDoc(F.doc(db, 'directory', user.email.toLowerCase()), {uid: me.uid, name: me.name});
+    } catch (e) { fail(e); }
+    unsubs.push(F.onSnapshot(F.query(F.collection(db, 'chats'), F.where('members', 'array-contains', me.uid)), snap => {
+      chats = snap.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: 'estimate'})}));
+      renderList();
+      if (current) { renderHeader(); renderMessages(); }
+      receipts();
+    }, fail));
+    unsubs.push(F.onSnapshot(F.query(F.collection(db, 'calls'), F.where('to', '==', me.uid)),
+      snap => snap.docChanges().forEach(ch => ch.type === 'added' && ring(ch.doc)), fail));
+  });
+}
+</script>
+</body>
+</html>
