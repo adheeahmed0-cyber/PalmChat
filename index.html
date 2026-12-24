@@ -148,23 +148,171 @@ async function start() {
     return all('read') || all('delivered') ? '✓✓' : '✓';
   }
 
-  function bubble(m, c) {
-    const mine = m.from === me.uid;
-    const b = el('div', 'm' + (mine ? ' me' : ''));
-    if (c.group && !mine) b.append(el('span', 'who', c.names[m.from] || 'Unknown'));
-    if (m.type === 'image' && m.data?.startsWith('data:image/')) {
-      const img = el('img'); img.src = m.data; img.alt = 'Photo';
-      img.onload = () => $('msgs').scrollTop = $('msgs').scrollHeight;
-      b.append(img);
-    } else if (m.type === 'audio' && m.data?.startsWith('data:audio/')) {
-      const a = el('audio'); a.controls = true; a.src = m.data;
-      b.append(a);
-    } else b.append(el('span', '', m.text));
-    const foot = el('small');
-    foot.append(el('span', 'time'), ' ', el('span', 'tick'));
-    b.append(foot);
-    return b;
+ function bubble(m, c) {
+  const mine = m.from === me.uid;
+  const b = el('div', 'm' + (mine ? ' me' : ''));
+
+  if (c.group && !mine) {
+    b.append(el('span', 'who', c.names[m.from] || 'Unknown'));
   }
+
+  if (m.type === 'image' && m.data?.startsWith('data:image/')) {
+    const img = el('img');
+    img.src = m.data;
+    img.alt = 'Photo';
+    img.onload = () => $('msgs').scrollTop = $('msgs').scrollHeight;
+    b.append(img);
+  } else if (m.type === 'audio' && m.data?.startsWith('data:audio/')) {
+    const a = el('audio');
+    a.controls = true;
+    a.src = m.data;
+    b.append(a);
+  } else {
+    b.append(el('span', '', m.text));
+  }
+
+  const foot = el('small');
+  foot.append(el('span', 'time'), ' ', el('span', 'tick'));
+  b.append(foot);
+
+  // WhatsApp-style delete menu
+  b.style.position = 'relative';
+
+  const menu = el('div', 'message-delete-menu');
+  menu.hidden = true;
+  menu.style.cssText = `
+    position:absolute;
+    right:0;
+    bottom:100%;
+    z-index:50;
+    min-width:180px;
+    padding:7px;
+    border-radius:12px;
+    background:var(--panel);
+    box-shadow:0 5px 22px #0005;
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+  `;
+
+  function addDeleteButton(label, action, danger = false) {
+    const btn = el('button', '', label);
+    btn.type = 'button';
+    btn.style.cssText = `
+      width:100%;
+      text-align:left;
+      padding:11px;
+      border-radius:8px;
+      background:transparent;
+      color:${danger ? '#e0453a' : 'var(--text)'};
+    `;
+
+    btn.onclick = async event => {
+      event.stopPropagation();
+      btn.disabled = true;
+
+      try {
+        await action();
+        menu.hidden = true;
+      } catch (error) {
+        fail(error);
+        btn.disabled = false;
+      }
+    };
+
+    menu.append(btn);
+  }
+
+  addDeleteButton('Delete for me', async () => {
+    await F.updateDoc(
+      F.doc(db, 'chats', c.id, 'messages', m.id),
+      { ['deletedFor.' + me.uid]: true }
+    );
+  });
+
+  if (mine) {
+    addDeleteButton('Delete for everyone', async () => {
+      if (!confirm('Delete this message for everyone?')) return;
+
+      await F.deleteDoc(
+        F.doc(db, 'chats', c.id, 'messages', m.id)
+      );
+    }, true);
+  }
+
+  b.append(menu);
+
+  b.addEventListener('dblclick', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    menu.hidden = !menu.hidden;
+  });
+
+  return b;
+}
+
+  function addOption(label, action, danger = false) {
+    const btn = el('button', '', label);
+    btn.type = 'button';
+    btn.style.cssText = `
+      width:100%;
+      text-align:left;
+      background:transparent;
+      color:${danger ? '#e0453a' : 'var(--text)'};
+      padding:10px;
+      border-radius:8px;
+    `;
+
+    btn.onclick = async event => {
+      event.stopPropagation();
+      try {
+        await action();
+        menu.hidden = true;
+        b.remove();
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    menu.append(btn);
+  }
+
+  addOption('Delete for me', async () => {
+    await F.updateDoc(
+      F.doc(db, 'chats', c.id, 'messages', m.id),
+      { ['deletedFor.' + me.uid]: true }
+    );
+  });
+
+  if (mine) {
+    addOption('Delete for everyone', async () => {
+      if (!confirm('Delete this message for everyone?')) {
+        throw new Error('Delete cancelled');
+      }
+
+      await F.deleteDoc(
+        F.doc(db, 'chats', c.id, 'messages', m.id)
+      );
+    }, true);
+  }
+
+  b.append(menu);
+
+  b.addEventListener('dblclick', event => {
+    event.preventDefault();
+
+    const wasOpen = !menu.hidden;
+
+    $('msgs').querySelectorAll('.msg-delete-menu')
+      .forEach(item => item.hidden = true);
+
+    menu.hidden = wasOpen;
+  });
+
+  menu.classList.add('msg-delete-menu');
+
+  return b;
+}
 
   function renderMessages() {
     const c = chat();
@@ -172,7 +320,7 @@ async function start() {
     const box = $('msgs');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     let added = false;
-    const list = msgs.map(m => {
+    const list = msgs.filter(m => !m.deletedFor?.[me.uid]).map(m => {
       let n = nodes.get(m.id);
       if (!n) { n = bubble(m, c); nodes.set(m.id, n); added = true; }
       n.querySelector('.time').textContent = new Date(ms(m.at)).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
