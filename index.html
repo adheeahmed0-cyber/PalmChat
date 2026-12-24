@@ -636,7 +636,6 @@ async function start() {
     unsubs.push(F.onSnapshot(F.query(F.collection(db, 'calls'), F.where('to', '==', me.uid)),
       snap => snap.docChanges().forEach(ch => ch.type === 'added' && ring(ch.doc)), fail));
   });
-}
 </script>
 </body>
 </html>
