@@ -194,125 +194,58 @@ async function start() {
     flex-direction:column;
     gap:5px;
   `;
+     menu.style.display = 'none';
 
-  function addDeleteButton(label, action, danger = false) {
-    const btn = el('button', '', label);
-    btn.type = 'button';
-    btn.style.cssText = `
-      width:100%;
-      text-align:left;
-      padding:11px;
-      border-radius:8px;
-      background:transparent;
-      color:${danger ? '#e0453a' : 'var(--text)'};
-    `;
+  const delMe = el('button', '', 'Delete for me');
+  delMe.type = 'button';
 
-    btn.onclick = async event => {
-      event.stopPropagation();
-      btn.disabled = true;
+  delMe.onclick = async (e) => {
+    e.stopPropagation();
+    try {
+      await F.updateDoc(
+        F.doc(db, 'chats', c.id, 'messages', m.id),
+        { ['deletedFor.' + me.uid]: true }
+      );
+      menu.style.display = 'none';
+    } catch (error) {
+      console.error(error);
+      alert('Delete failed: ' + error.message);
+    }
+  };
 
+  menu.append(delMe);
+
+  if (mine) {
+    const delEveryone = el('button', '', 'Delete for everyone');
+    delEveryone.type = 'button';
+
+    delEveryone.onclick = async (e) => {
+      e.stopPropagation();
       try {
-        await action();
-        menu.hidden = true;
+        await F.deleteDoc(
+          F.doc(db, 'chats', c.id, 'messages', m.id)
+        );
+        menu.style.display = 'none';
       } catch (error) {
-        fail(error);
-        btn.disabled = false;
+        console.error(error);
+        alert('Delete failed: ' + error.message);
       }
     };
 
-    menu.append(btn);
-  }
-
-  addDeleteButton('Delete for me', async () => {
-    await F.updateDoc(
-      F.doc(db, 'chats', c.id, 'messages', m.id),
-      { ['deletedFor.' + me.uid]: true }
-    );
-  });
-
-  if (mine) {
-    addDeleteButton('Delete for everyone', async () => {
-      if (!confirm('Delete this message for everyone?')) return;
-
-      await F.deleteDoc(
-        F.doc(db, 'chats', c.id, 'messages', m.id)
-      );
-    }, true);
+    menu.append(delEveryone);
   }
 
   b.append(menu);
 
-  b.addEventListener('dblclick', event => {
-    event.preventDefault();
-    event.stopPropagation();
-    menu.hidden = !menu.hidden;
-  });
+  b.ondblclick = (e) => {
+    e.stopPropagation();
+    menu.style.display =
+      menu.style.display === 'none' ? 'flex' : 'none';
+  };
 
   return b;
 }
 
-  function addOption(label, action, danger = false) {
-    const btn = el('button', '', label);
-    btn.type = 'button';
-    btn.style.cssText = `
-      width:100%;
-      text-align:left;
-      background:transparent;
-      color:${danger ? '#e0453a' : 'var(--text)'};
-      padding:10px;
-      border-radius:8px;
-    `;
-
-    btn.onclick = async event => {
-      event.stopPropagation();
-      try {
-        await action();
-        menu.hidden = true;
-        b.remove();
-      } catch (error) {
-        fail(error);
-      }
-    };
-
-    menu.append(btn);
-  }
-
-  addOption('Delete for me', async () => {
-    await F.updateDoc(
-      F.doc(db, 'chats', c.id, 'messages', m.id),
-      { ['deletedFor.' + me.uid]: true }
-    );
-  });
-
-  if (mine) {
-    addOption('Delete for everyone', async () => {
-      if (!confirm('Delete this message for everyone?')) {
-        throw new Error('Delete cancelled');
-      }
-
-      await F.deleteDoc(
-        F.doc(db, 'chats', c.id, 'messages', m.id)
-      );
-    }, true);
-  }
-
-  b.append(menu);
-
-  b.addEventListener('dblclick', event => {
-    event.preventDefault();
-
-    const wasOpen = !menu.hidden;
-
-    $('msgs').querySelectorAll('.msg-delete-menu')
-      .forEach(item => item.hidden = true);
-
-    menu.hidden = wasOpen;
-  });
-
-  menu.classList.add('msg-delete-menu');
-
-  return b;
-}
 
   function renderMessages() {
     const c = chat();
@@ -636,6 +569,7 @@ async function start() {
     unsubs.push(F.onSnapshot(F.query(F.collection(db, 'calls'), F.where('to', '==', me.uid)),
       snap => snap.docChanges().forEach(ch => ch.type === 'added' && ring(ch.doc)), fail));
   });
+}
 </script>
 </body>
 </html>
