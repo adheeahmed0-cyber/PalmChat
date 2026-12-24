@@ -106,7 +106,7 @@ async function start() {
   const app = initializeApp(config);
   const auth = A.getAuth(app), db = F.getFirestore(app);
 
-  let me = null, chats = [], current = null, unsubs = [], stopMsgs = () => {}, msgs = [];
+  let me = null, chats = [], profiles = [], current = null, unsubs = [], stopMsgs = () => {}, msgs = [];
   const nodes = new Map();
   const chat = () => chats.find(c => c.id === current);
   const chatName = c => c.group ? c.name : c.names[c.members.find(m => m !== me.uid)] || 'Unknown';
@@ -114,20 +114,83 @@ async function start() {
 
   /* ---------- chat list and read receipts ---------- */
   function renderList() {
-    const q = $('search').value.toLowerCase();
-    $('list').replaceChildren(...chats
-      .filter(c => chatName(c).toLowerCase().includes(q))
-      .sort((a, b) => ms(b.at) - ms(a.at))
-      .map(c => {
-        const row = el('div', 'row' + (c.id === current ? ' on' : ''));
-        const info = el('div', 'info');
-        info.append(el('div', '', chatName(c)), el('div', '', c.last || 'No messages yet'));
-        row.append(el('div', 'av', (chatName(c)[0] || '?').toUpperCase()), info);
-        if (ms(c.at) > ms(c.read?.[me.uid])) row.append(el('span', 'dot'));
-        row.onclick = () => openChat(c.id);
-        return row;
-      }));
-  }
+  const q = $('search').value.toLowerCase();
+
+  const chatRows = chats
+    .filter(c => chatName(c).toLowerCase().includes(q))
+    .sort((a, b) => ms(b.at) - ms(a.at))
+    .map(c => {
+      const row = el('div', 'row' + (c.id === current ? ' on' : ''));
+      const info = el('div', 'info');
+
+      info.append(
+        el('div', '', chatName(c)),
+        el('div', '', c.last || 'No messages yet')
+      );
+
+      row.append(
+        el('div', 'av', (chatName(c)[0] || '?').toUpperCase()),
+        info
+      );
+
+      if (ms(c.at) > ms(c.read?.[me.uid])) {
+        row.append(el('span', 'dot'));
+      }
+
+      row.onclick = () => openChat(c.id);
+      return row;
+    });
+
+  const peopleRows = profiles
+    .filter(p => p.uid !== me.uid)
+    .filter(p => (p.name || '').toLowerCase().includes(q))
+    .filter(p => !chats.some(c =>
+      !c.group &&
+      c.members.includes(me.uid) &&
+      c.members.includes(p.uid)
+    ))
+    .map(p => {
+      const row = el('div', 'row');
+      const info = el('div', 'info');
+
+      info.append(
+        el('div', '', p.name || 'Unknown'),
+        el('div', '', 'Available on PalmChat')
+      );
+
+      row.append(
+        el('div', 'av', (p.name?.[0] || '?').toUpperCase()),
+        info
+      );
+
+      row.onclick = async () => {
+        const members = [me.uid, p.uid].sort();
+        const id = members.join('_');
+
+        try {
+          if (!chats.some(c => c.id === id)) {
+            await F.setDoc(F.doc(db, 'chats', id), {
+              members,
+              group: false,
+              names: {
+                [me.uid]: me.name,
+                [p.uid]: p.name
+              },
+              at: F.serverTimestamp()
+            });
+          }
+
+          openChat(id);
+        } catch (error) {
+          fail(error);
+        }
+      };
+
+      return row;
+    });
+
+  $('list').replaceChildren(...chatRows, ...peopleRows);
+}
 
   function receipts() {
     if (!me) return;
@@ -557,8 +620,23 @@ async function start() {
     me = {uid: user.uid, name: user.displayName || user.email};
     $('myname').textContent = me.name;
     try {
+  await F.setDoc(F.doc(db, 'profiles', me.uid), {
+    uid: me.uid,
+    name: me.name
+  });
+} catch (e) {
+  fail(e);
+}
+    try {
       await F.setDoc(F.doc(db, 'directory', user.email.toLowerCase()), {uid: me.uid, name: me.name});
     } catch (e) { fail(e); }
+    unsubs.push(F.onSnapshot(F.collection(db, 'profiles'), snap => {
+  profiles = snap.docs
+    .map(d => d.data())
+    .filter(p => p.uid !== me.uid);
+
+  renderList();
+}, fail));
     unsubs.push(F.onSnapshot(F.query(F.collection(db, 'chats'), F.where('members', 'array-contains', me.uid)), snap => {
       chats = snap.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: 'estimate'})}));
       renderList();
